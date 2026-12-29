@@ -25,7 +25,7 @@ if [ ! -d "$tree" ]; then
     cp "$root/wine/ps5/input/pw_usb_hid.h" "$root/native/pw_rumble.h" "$tree/dlls/winebus.sys/"
     if [ -z "$verify" ]; then
         # not pc/wineserver's: those are for kit028's server (1100 is prospero-win's own 1069 and 1072 since)
-        for p in "$pc"/wine-kit/patches/190[5678]-*.patch; do git -C "$tree" apply "$p"; done
+        for p in "$pc"/wine-kit/patches/190[5678]-*.patch "$pc"/wine-kit/patches/1910-*.patch; do git -C "$tree" apply "$p"; done
     fi
 fi
 if [ ! -x "$host/tools/winebuild/winebuild" ]; then

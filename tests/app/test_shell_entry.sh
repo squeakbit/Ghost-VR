@@ -126,20 +126,23 @@ expect 'app id for the emulator'       grep -q '^418370$' "$game/steam_settings/
 expect 'emulator networking off'      grep -q '^disable_networking=1$' "$game/steam_settings/configs.main.ini"
 expect 'DLC listed from the folder'    grep -q '^1234567=' "$game/steam_settings/configs.app.ini"
 
-# REFramework's games read the clock without a system call, and nothing else changes for the threads.
-expect 'an RE Engine tile: the fast clock, no turns' "grep -A2 '^\[runtime\]' $p/profiles/re7.profile | tr '\n' ' ' | grep -qx '\[runtime\] fast_clock = true  '"
-expect 'prospero-win takes that'       "$work/check $p/profiles/re7.profile | grep -q 'turns=0 clock=1'"
+# A PC game reads the clock without a system call and draws in wave32, and nothing changes for its threads.
+expect 'a PC tile: wave32, the fast clock, no turns' "grep -A3 '^\[runtime\]' $p/profiles/re7.profile | tr '\n' ' ' | grep -qx '\[runtime\] version = 2 fast_clock = true  '"
+expect 'prospero-win takes that'       "$work/check $p/profiles/re7.profile | grep -q 'turns=0 clock=1 version=2'"
 # A game that froze with every core busy has turns.txt beside its entry: its threads take turns, and prospero-win takes it.
 : > "$root/games/FAKE79000/turns.txt"
 "$work/harness" FAKE79000 "$work/none" > "$work/re7t.log"
-expect 'turns.txt: threads take turns' "grep -A2 '^\[runtime\]' $p/profiles/re7.profile | tr '\n' ' ' | grep -qx '\[runtime\] thread_scheduling = true fast_clock = true '"
-expect 'prospero-win takes both'       "$work/check $p/profiles/re7.profile | grep -q 'turns=1 clock=1'"
-# any other game: no [runtime] section at all
+expect 'turns.txt: threads take turns' "grep -A3 '^\[runtime\]' $p/profiles/re7.profile | tr '\n' ' ' | grep -qx '\[runtime\] thread_scheduling = true version = 2 fast_clock = true '"
+expect 'prospero-win takes both'       "$work/check $p/profiles/re7.profile | grep -q 'turns=1 clock=1 version=2'"
+# every other kind of PC game the same; a Quest game has no [runtime] section at all
 cp "$root/games/FAKE79000/entry.ini" "$work/entry.keep"
 rm "$root/games/FAKE79000/turns.txt"
 sed -i.bak 's/^method = refw$/method = openxr/' "$root/games/FAKE79000/entry.ini"
 "$work/harness" FAKE79000 "$work/none" > "$work/re7t.log"
-expect 'another kind of game: as before' "! grep -q '^\[runtime\]' $p/profiles/re7.profile && $work/check $p/profiles/re7.profile | grep -q 'turns=0 clock=0'"
+expect 'another kind of PC game: the same' "$work/check $p/profiles/re7.profile | grep -q 'turns=0 clock=1 version=2'"
+sed -i.bak 's/^method = openxr$/method = quest/' "$root/games/FAKE79000/entry.ini"
+"$work/harness" FAKE79000 "$work/none" > "$work/re7t.log"
+expect 'a Quest game: as before'       "! grep -q '^\[runtime\]' $p/profiles/re7.profile && $work/check $p/profiles/re7.profile | grep -q 'turns=0 clock=0 version=1'"
 cp "$work/entry.keep" "$root/games/FAKE79000/entry.ini"
 "$work/harness" FAKE79000 "$work/none" > "$work/re7t.log"
 

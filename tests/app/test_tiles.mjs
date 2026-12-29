@@ -494,13 +494,16 @@ expect('runtime: moved once it is in', switchRuntimes(runtimeMoves(three), name 
   files.get('/data/ghostvr/games/FAKE79000/entry.ini') === '[game]\nmethod = refw\nruntime = pw020\n' &&
   files.get('/data/ghostvr/games/FAKE79001/entry.ini') === '[game]\nmethod = openvr\nruntime = kit020\n' && runtimeMoves(three).length === 0);
 expect('shell: then every tile takes the kit\'s shell', shellBehind(three, '1800000').length === 3);
-// RE2 481/529: its pw020 crashed in RADV (vkCreateComputePipelines); gamedata gives it its own runtime (kit028 + ntdll 1900)
+// RE2 481/529: its pw020 crashed in RADV (vkCreateComputePipelines); gamedata gave it its own runtime (kit028 + ntdll 1900)
+// until 1.5.4, when it went to the newest one like the rest: the way a game gets one stays, and no game has one now
 files.set('/data/ghostvr/games/FAKE79005/entry.ini', '[game]\nmethod = refw\nsteam_appid = 883710\nruntime = pw020\n');
 files.set('/data/ghostvr/games/FAKE79006/entry.ini', '[game]\nmethod = refw\nsteam_appid = 418370\nruntime = pw020\n');
 {
   const data = key => ({'steam:883710': {runtime: 'kit028'}})[key] || {};
   expect('runtime: a game\'s own runtime wins over its method\'s (RE2 to kit028), RE7 stays on pw020',
     JSON.stringify(runtimeMoves(['FAKE79005', 'FAKE79006'], data)) === JSON.stringify([{title: 'FAKE79005', from: 'pw020', to: 'kit028'}]));
+  const own = JSON.parse(readFileSync(new URL('../../app/ghost-vr/src/data/gamedata.json', import.meta.url), 'utf8'));
+  expect('runtime: no game has an old one of its own', !Object.values(own).some(game => game?.runtime));
 }
 dirs.set('/data/ghostvr/runtime', ['pw020', 'kit012', 'kit020', 'kit020.part', 'venture-0201']);
 files.set('/data/ghostvr/games/FAKE79000/entry.ini', '[game]\nmethod = refw\nruntime = pw020\n');

@@ -500,7 +500,7 @@ install the game.
 
 > **Picture settings for RE Engine games.** REFramework games get TAA on and film grain, chromatic aberration and depth of field off. In the lenses, those flat-screen camera effects read as noise and blur. Everything else is what you set in the game's own menu: shadows, textures, ray tracing, FidelityFX.
 
-> **Picture size for RE Engine games.** They start at 2000x2040 per eye, which is what RE7 has the memory for. If a game runs out of memory anyway, the next start is smaller. For a sharper picture in a game that runs well, set **Picture size** on its page. RE7 runs at 60 with its own graphics settings as they are. Ghost VR switches **Turbo** on for it once (**Frame rate** on its page), which it needs for that. The first time the game draws a new place it can dip for a few seconds. If it stays slow, lower ray tracing, shadows and textures in its own menu first.
+> **Picture size for RE Engine games.** They start at 2000x2040 per eye, which is what RE7 has the memory for. If a game runs out of memory anyway, the next start is smaller. For a sharper picture in a game that runs well, set **Picture size** on its page. RE7 runs at 60 with its own graphics settings as they are, with **Turbo** on (**Frame rate** on its page), which every PC game has. RE2 reaches 60 and drops to 40 in its heavier views. The first time a game draws a new place it can dip for a few seconds. If it stays slow, lower ray tracing, shadows and textures in its own menu first.
 
 > **RE7's menus with the Sense controllers.** Cross picks and **Square on the left controller** goes back.
 
@@ -611,7 +611,7 @@ engine has.
 | **Frame generation** | Pictures made between the game's own. PC: auto, 2x, 3x or 4x. PS4: 2x. A slow PC game (20 to 40 frames a second) gets about one for each of its own, more when graphics memory is free |
 | **Made pictures** | Between two (cleaner) or ahead (no extra delay) |
 | **Eyes drawn** (UEVR, REFramework) | The game draws one eye at a time, half the work, and the other one is filled in for the same moment |
-| **Turbo** (PC) | The game doesn't wait for the headset |
+| **Turbo** (PC) | The game doesn't wait for the headset. Ghost VR switches it on once for every PC game; switch it off here and it stays off |
 | **Quad views** (PC) | For games that draw a sharp middle by themselves, such as DCS World and Pavlov |
 
 ### AI upscaling
@@ -1776,7 +1776,8 @@ PS5XR does two things for every PC game:
 
 1. **Learns the render size.** It tries the most detail the headset can show. If the game runs out of
    graphics memory, it remembers and tries less next time, until it finds the largest size that fits.
-   Resident Evil 7 settled at 2400x2448 an eye, Resident Evil 2 at 3289x3355.
+   Fallout 4 VR settles at 2000x2040 an eye, where RE Engine games such as Resident Evil 7 and 2 start. A game
+   that runs on past its share of the memory keeps its size.
 2. **Warps the output.** It puts more of the picture's pixels in the middle of the lens, where you
    look, the way PS VR2's own games do.
 

@@ -252,14 +252,14 @@ export function setVrValues(place, values, console_ = ON_CONSOLE) {
   return vrValues(place, console_);
 }
 
-/** Games that need Turbo to hold 60 (Resident Evil 7: 60 with it, 40 without; measured 12-28). It goes on in the game's own
- * settings once, where the player sees it and can turn it off for good. */
-const TURBO_GAMES = ['steam:418370'];
+/** Every PC game gets Turbo (Resident Evil 7: 60 with it, 40 without, 12-28; Fallout 4 VR's wait for its picture at the
+ * end of each frame, 12-29): the game's threads and the GPU work side by side, as on a PC, and not in turns. It goes on in
+ * the game's own settings once, where the player sees it and can turn it off for good. Quest games keep their own pace. */
 export function turboOnce(title, console_ = ON_CONSOLE) {
   const dir = `${DATA_DIR}/games/${title}`, path = `${dir}/game.json`;
   let record = null;
   try { record = JSON.parse(read(path)); } catch { /* not a finished tile */ }
-  if (!record || !TURBO_GAMES.includes(record.key) || record.turbo_once) return false;
+  if (!record || record.method === 'quest' || record.turbo_once) return false;
   const place = {side: PC, dir}, values = vrValues(place, console_), on = values.turbo === 1;
   if (!on) setVrValues(place, {...values, turbo: 1}, console_);
   FileSystem.writeFile(path, `${JSON.stringify({...record, turbo_once: 1})}\n`, {sync: true});

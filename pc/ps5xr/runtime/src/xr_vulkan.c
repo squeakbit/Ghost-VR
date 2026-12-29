@@ -283,7 +283,7 @@ static void vk_budget_init(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, VkPh
 }
 
 /* The fullest device-local heap: its use and budget in bytes. 0 when the device can't say. */
-int vk_device_local_budget(uint64_t *used, uint64_t *budget)
+__attribute__((weak)) int vk_device_local_budget(uint64_t *used, uint64_t *budget) /* weak: test_mem_learn.c has its own */
 {
     if (!vk_budget.get)
         return 0;

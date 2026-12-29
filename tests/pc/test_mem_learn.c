@@ -7,6 +7,9 @@
  *   watch     the largest free direct memory block below 256 MB counts against the size now, frames or not, worn
  *             or not (HL:A 499: the headset read "off" from open to exit, memory under 256 MB for 25 s, then DXVK's
  *             allocations failed and the game was gone), and the record says it was memory
+ *   budget    a game past its graphics memory budget that runs on (Fallout 4 VR, 12-29) didn't run out: the verdict is
+ *             taken back, and an old record that held it below 2000x2040 goes; near it for good still counts
+ *   output    the output's size is learned while the game runs, by its slowest part, and never grows past 1.7x there
  *   format    a record from before (five columns) still reads, as no memory failure
  */
 #include <stdint.h>
@@ -23,6 +26,7 @@ void render_size_asked(const char *game, uint32_t ask_w, uint32_t ask_h, uint32_
 void render_probe_start(void);
 void render_learn_speed(const char *app, double app_gpu_ms, double comp_gpu_ms, double frame_ms, double refresh_ms);
 void render_probe_frame(uint64_t frames);
+#include <math.h>
 #include <stdbool.h>
 bool probe_loop_alive(uint64_t now, uint64_t last_end_out);
 uint32_t texture_limit_at(uint64_t left, bool ran_out_before);
@@ -71,7 +75,38 @@ static int record(const char *app, float *fail, int *mem)
 static int wait_record(const char *app, float *fail, int *mem)
 {
     for (int i = 0; i < 150; i++) {
-        if (record(app, fail, mem) && *mem == 1)
+        if (record(app, fail, mem) && *mem != 0)
+            return 1;
+        usleep(100000);
+    }
+    return 0;
+}
+
+/* The graphics memory heap the watch reads (xr_vulkan.c's is weak) */
+static volatile uint64_t heap_used, heap_budget;
+int vk_device_local_budget(uint64_t *used, uint64_t *budget);
+int vk_device_local_budget(uint64_t *used, uint64_t *budget)
+{
+    *used = heap_used;
+    *budget = heap_budget;
+    return heap_budget != 0;
+}
+
+float output_learn(const char *app, float scale, double app_ms, double comp_ms, double frame_ms, double refresh_ms,
+                   float least, bool playing);
+float output_scale_for(const char *app);
+
+/* Waits for a line of the game's record to read `want` */
+static int wait_text(const char *want)
+{
+    char text[8192];
+    for (int i = 0; i < 400; i++) {
+        FILE *f = fopen(probe_file, "r");
+        const size_t n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+        if (f)
+            fclose(f);
+        text[n] = 0;
+        if (strstr(text, want))
             return 1;
         usleep(100000);
     }
@@ -135,6 +170,68 @@ int main(void)
     CHECK(wait_record("watchgame", &fail, &mem) && fail <= 1.0f,
           "100 MB largest free: the size failed with memory (fail %.3f, mem %d)", fail, mem);
     g_null.dmem_largest = 0;
+
+    CHECK(mem == 3, "and the record says it was the console's direct memory (%d)", mem);
+
+    /* The graphics memory budget. Ghostrunner 461 stopped at 8243 of 8192 MB: it counts. */
+    const uint64_t mb = 1ull << 20;
+    g_null.dmem_largest = 6600 * mb;
+    heap_budget = 8192 * mb;
+    heap_used = 8243 * mb;
+    render_size("ghostrunner", &w, &h);
+    render_probe_start();
+    CHECK(wait_record("ghostrunner", &fail, &mem) && mem == 1 && fail == 1.0f,
+          "461: at its budget: the size failed (fail %.3f, mem %d)", fail, mem);
+    /* Fallout 4 VR (12-29): two seconds near it on the way, then 9552 of 8192 MB with 6.6 GB free beside it, and it runs */
+    heap_used = 4000 * mb;
+    render_size("fallout", &w, &h);
+    render_probe_start();
+    CHECK(w == 3400, "Fallout 4 VR: first launch at the target (%ux%u)", w, h);
+    heap_used = 8100 * mb;
+    CHECK(wait_record("fallout", &fail, &mem) && mem == 1, "near its budget: counted (fail %.3f, mem %d)", fail, mem);
+    heap_used = 9552 * mb;
+    CHECK(wait_text("fallout\t0.0000\t2.0000\t1.0000\t1\t0\t"), "past it and still running: taken back");
+    render_probe_frame(300);
+    CHECK(wait_text("fallout\t1.0000\t2.0000\t1.0000\t0\t0\t"), "and the size counts as rendered again");
+    g_null.dmem_largest = 100 * mb;
+    CHECK(wait_record("fallout", &fail, &mem) && mem == 3, "the console's direct memory still counts after that (mem %d)", mem);
+    /* What 1.4 to 1.5.3 wrote about it: 1605x1637 for good. Ten seconds past the budget with room beside it: back up */
+    g_null.dmem_largest = 6600 * mb;
+    put("OpenComposite_Fallout4VR\t0.4715\t0.5250\t0.5250\t0\t1\t0.0000\n");
+    put("redirect\t0.4715\t0.5250\t0.5250\t0\t3\t0.0000\n");
+    render_size("OpenComposite_Fallout4VR", &w, &h);
+    CHECK(w < 1700, "an old record keeps it small (%ux%u)", w, h);
+    CHECK(wait_text("OpenComposite_Fallout4VR\t0.5882\t0.6000\t0.5250\t0\t0\t"), "it goes back to 2000x2040");
+    render_size("othergame", &w, &h);
+    render_size("OpenComposite_Fallout4VR", &w, &h);
+    CHECK(w == 2000 && h == 2040, "the next launch renders at 2000x2040 (%ux%u)", w, h);
+    render_size("redirect", &w, &h); /* the console's direct memory is known to have run out: that stays */
+    const uint32_t small = w;
+    usleep(100000 * 10 * 12);
+    render_size("othergame", &w, &h);
+    render_size("redirect", &w, &h);
+    CHECK(w == small && w < 2000, "a direct memory record isn't touched (%ux%u)", w, h);
+    heap_budget = heap_used = 0;
+    g_null.dmem_largest = 0;
+
+    /* The output's size, while the game runs: a menu, a level that needs a smaller one, the menu again */
+    float least = output_learn("outgame", 1.7f, 4.0, 2.9, 8.4, 8.334, 0.0f, true);
+    CHECK(output_scale_for("outgame") == 1.7f, "a menu at 120: nothing changes, and it doesn't grow while it plays (%.2f)",
+          (double)output_scale_for("outgame"));
+    least = output_learn("outgame", 1.7f, 14.5, 2.9, 25.0, 8.334, least, true);
+    CHECK(fabsf(output_scale_for("outgame") - 1.15f) < 0.001f, "a level at 40 for our 2.9 ms: 1.15x (%.2f)",
+          (double)output_scale_for("outgame"));
+    least = output_learn("outgame", 1.7f, 4.0, 2.9, 8.4, 8.334, least, true);
+    CHECK(fabsf(output_scale_for("outgame") - 1.15f) < 0.001f, "the menu after it doesn't undo that (%.2f)",
+          (double)output_scale_for("outgame"));
+    output_learn("outgame", 1.15f, 9.0, 1.3, 16.7, 8.334, 0.0f, true);
+    CHECK(output_scale_for("outgame") > 1.4f && output_scale_for("outgame") < 1.46f, "with room it grows back (%.2f)",
+          (double)output_scale_for("outgame"));
+    output_learn("outgame", 1.45f, 4.0, 1.3, 16.7, 8.334, 0.0f, true);
+    CHECK(fabsf(output_scale_for("outgame") - 1.7f) < 0.001f, "up to 1.7x (%.2f)", (double)output_scale_for("outgame"));
+    output_learn("outgame", 1.7f, 4.0, 1.5, 16.7, 8.334, 0.0f, false);
+    CHECK(output_scale_for("outgame") > 2.0f, "a launch that ended by itself: past it, as before (%.2f)",
+          (double)output_scale_for("outgame"));
 
     /* HL:A 499 (a4_c17_zoo, 3400x3468): the headset read "off" the whole launch, though it was played (recentred,
      * 50 fps); direct memory went under 256 MB and stayed there 25 s until DXVK failed. The memory verdict counts. */
@@ -340,7 +437,7 @@ int main(void)
     /* the memory watch is still on, so a console with less of it gets a smaller picture next time */
     g_null.dmem_largest = 100ull << 20;
     usleep(2600000);
-    CHECK(record("re7@cap", &fail, &mem) && mem == 1, "capped: memory that ran out is counted (fail %.3f, mem %d)", fail, mem);
+    CHECK(record("re7@cap", &fail, &mem) && mem == 3, "capped: memory that ran out is counted (fail %.3f, mem %d)", fail, mem);
     g_null.dmem_largest = 0;
     render_size("othergame", &w, &h);
     render_probe_frame(300);

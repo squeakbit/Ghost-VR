@@ -5,12 +5,13 @@
 #   wineserver.prx   + ../wineserver/patches   (mapped files give their descriptors back, /gvr 354)
 #   ntdll.prx        + pw-patches               (a direct-memory run table of 262144, HL:A's commits)
 #                    + patches/1908             (the Unix side's stacks aren't the program's memory: Beyond: Two Souls 770)
+#                    + patches/1910             (thread alerts sleep on a word: past 256 threads Fallout 4 VR ran at 2 fps)
 #   ntdll.dll        + patches/1900             (hosted driver threads get their TLS: REFramework's dinput8)
 #   user32.dll       + patches/1901             (a dialog the player can't see becomes a notification)
-#   msvcr110, msvcr120, concrt140, msvcp110, msvcp120, msvcp140
+#   msvcr100, msvcr110, msvcr120, concrt140, msvcp110, msvcp120, msvcp140
 #                    + patches/1902             (Visual C++ task groups and tasks: Fallout 4 VR's New Game)
-#                    + patches/1903             (Context::Yield gives the core up: Fallout 4 VR 674. patch_yield.py makes the
-#                                                same change in DLLs that are already built: those of Ghost VR 1.4.4)
+#                    + patches/1903, 1909       (threads that wait give the core up: Fallout 4 VR 674 and 12-29)
+#                    + patches/1911, 1912       (parallel loops say nothing, and run on as many threads as processors)
 #   winegstreamer.dll + patches/1904            (video decoders take no Direct3D manager: G-Rebels 686. patch_d3d_manager.py
 #                                                makes the same change in DLLs that are already built: those of kit012/028/036)
 #   winevulkan.prx   + patches/19xx             (when one of ours changes it)
@@ -32,7 +33,7 @@ rm -rf "$tree"
 mkdir -p "$tree"
 cp -R "$PW"/. "$tree"/
 # these are stock Wine in prospero-win's build, so its PE list leaves them out: ours changes them (1901, 1902)
-crt="msvcr110 msvcr120 concrt140 msvcp110 msvcp120 msvcp140"
+crt="msvcr100 msvcr110 msvcr120 concrt140 msvcp110 msvcp120 msvcp140"
 sed -i 's/^PE_MODULES="\$PE_MODULES d3dx9_24 /PE_MODULES="$PE_MODULES user32 '"$crt"' d3dx9_24 /' "$tree/tools/build_wine_ps5.sh"
 grep -q "PE_MODULES=\"\$PE_MODULES user32 $crt " "$tree/tools/build_wine_ps5.sh" || { echo "build_wine_ps5.sh: PE list moved" >&2; exit 2; }
 if [ "$mode" = build ]; then

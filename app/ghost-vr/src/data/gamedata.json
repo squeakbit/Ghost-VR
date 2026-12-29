@@ -37,8 +37,7 @@
   "steam:883710": {
     "settings": [
       "re2_fw_config.txt VR_AlternateFrameRendering=true"
-    ],
-    "runtime": "kit028"
+    ]
   },
   "ps4:CUSA13242": {
     "tgovr": "8"

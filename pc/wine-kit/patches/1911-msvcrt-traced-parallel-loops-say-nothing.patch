@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ghost VR <ghostvr@invalid>
+Date: Tue, 29 Dec 2026 17:00:00 +0000
+Subject: [PATCH] msvcrt: Say nothing about traced parallel loops.
+
+Each parallel_for tells _Trace_ppl_function that it begins and that it
+ends, for Windows' event tracing. As a stub it wrote a line each time:
+1600 a second in Fallout 4 VR, on the thread the frame waits for, and the
+start of the log was gone after half a minute.
+---
+diff --git a/dlls/msvcrt/concurrency.c b/dlls/msvcrt/concurrency.c
+index 2cca704..90482c0 100644
+--- a/dlls/msvcrt/concurrency.c
++++ b/dlls/msvcrt/concurrency.c
+@@ -4835,7 +4835,7 @@ void WINAPIV _Trace_agents(/*enum Concurrency::Agents_EventType*/int type, __int
+ /* ?_Trace_ppl_function@Concurrency@@YAXAEBU_GUID@@EW4ConcRT_EventType@1@@Z */
+ void __cdecl _Trace_ppl_function(const GUID *guid, unsigned char level, enum ConcRT_EventType type)
+ {
+-    FIXME("(%s %u %i) stub\n", debugstr_guid(guid), level, type);
++    TRACE("(%s %u %i)\n", debugstr_guid(guid), level, type);
+ }
+ 
+ /* ??0_Timer@details@Concurrency@@IAE@I_N@Z */

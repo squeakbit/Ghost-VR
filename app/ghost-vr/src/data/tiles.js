@@ -365,7 +365,7 @@ function mergeInto(from, to) {
 // reinstall: PS5XR (kit runtime-fix.zip, engine/build_kit.sh) over each runtime and each tile's own copy of
 // it, and our OpenComposite over the copy install.js put in each OpenVR game's folder. FIX names the level;
 // a folder's mark says which it has.
-const FIX = '1.5.3-1';
+const FIX = '1.5.4-1';
 const FIX_ZIP = '/app0/data/kit/runtime-fix.zip';
 // The fix zip's ntdll/<size>/ntdll.prx replaces a runtime's ntdll.prx of exactly that many bytes (the one
 // a release shipped), so a build it wasn't made from is never touched (pc/vrtitle/patch_ntdll_unregister.py).
@@ -552,7 +552,7 @@ export const UNIX_FIXES = ['ntdll', 'winebus', 'wineserver', 'wineps5', 'wowpros
  * Wine build (a million bytes differ even stripped), so ours is held for a console run. The Visual C++ runtimes with
  * 1902 (task groups and tasks, which were stubs: Fallout 4 VR 587 ended at New Game on msvcr110's
  * _AsyncTaskCollection) export everything the kit's do; tests/pc/winetasks compares them with Microsoft's. */
-const CRT_FIXES = ['msvcr110', 'msvcr120', 'concrt140', 'msvcp110', 'msvcp120', 'msvcp140'].map(name => `${name}.dll`);
+const CRT_FIXES = ['msvcr100', 'msvcr110', 'msvcr120', 'concrt140', 'msvcp110', 'msvcp120', 'msvcp140'].map(name => `${name}.dll`);
 // Wine's media sources with winedmo: one that asks for the stream that waits (pc/winedmo/srcsnk). The kit's own took
 // what came and kept it, and a sound track that ends before its picture had the rest of the film decoded into memory
 // (Arcade Paradise 653). The same three files in every kit.
@@ -1661,7 +1661,7 @@ export const runtimeHere = () => runtimeReady(RUNTIME.default);
 export function runtimeMoves(titles = gameTitles(), dataOf = gameData) {
   return titles.map(title => {
     const text = textOf(`${GAMES}/${title}/entry.ini`);
-    // a game's own runtime (gamedata.json: RE2 on kit028 with ntdll 1900, its pw020 crashed in RADV, 481/529) first
+    // a game's own runtime (gamedata.json; RE2 had kit028 until 1.5.4, its pw020 crashed in RADV, 481/529) first
     const appid = lineOf(text, 'steam_appid');
     const own = appid ? dataOf(`steam:${appid}`)?.runtime : null;
     return {title, from: lineOf(text, 'runtime'), to: own || runtimeFor(lineOf(text, 'method'))};

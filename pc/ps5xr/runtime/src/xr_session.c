@@ -570,19 +570,23 @@ static XrResult XRAPI_CALL x_CreateSession(XrInstance instance, const XrSessionC
 
 static pthread_mutex_t upscale_mu = PTHREAD_MUTEX_INITIALIZER;
 static ps5xr_session *upscale_session; /* the one that shows the game, for sess_upscale */
+static bool output_learns(const ps5xr_session *s) /* a fixed-size output teaches nothing */
+{
+    psvr2_info hi;
+    psvr2_get_info(&hi);
+    return s->grid_deg == 0 && !hi.output_w && psvr2_refresh_hz() > 0.0f;
+}
+
 static XrResult XRAPI_CALL x_DestroySession(XrSession session)
 {
     ps5xr_session *s = sess_get(session);
     if (!s)
         return XR_ERROR_HANDLE_INVALID;
     debug_set_session(NULL);
-    psvr2_info hi;
-    psvr2_get_info(&hi);
-    if (s->out_cost.n >= 300 && s->grid_deg == 0 && !hi.output_w) { /* a fixed-size output teaches nothing */
-        const double n = (double)s->out_cost.n;
-        output_learn(s->inst->app_name, s->out_scale, s->out_cost.app_ms / n, s->out_cost.comp_ms / n,
-                     s->out_cost.frame_ms / n, 1000.0 / psvr2_refresh_hz());
-    }
+    if (s->out_cost.n >= 300 && output_learns(s))
+        output_learn(s->inst->app_name, s->out_scale, s->out_cost.app_ms / (double)s->out_cost.n,
+                     s->out_cost.comp_ms / (double)s->out_cost.n, s->out_cost.frame_ms / (double)s->out_cost.n,
+                     1000.0 / psvr2_refresh_hz(), s->out_part.least, false);
     if (s->out_cost.n >= 300)
         render_learn_speed(s->inst->app_name, s->out_cost.app_ms / (double)s->out_cost.n,
                            s->out_cost.comp_ms / (double)s->out_cost.n, s->out_cost.frame_ms / (double)s->out_cost.n,
@@ -1796,12 +1800,26 @@ static XrResult end_frame(ps5xr_session *s, const XrFrameEndInfo *info)
     const uint64_t now_us = psvr2_now_us();
     if (!s->out_cost.t0)
         s->out_cost.t0 = now_us;
-    if (!frames_on() && s->out_cost.last && now_us - s->out_cost.t0 > 10000000 && s->perf.app_gpu_ms > 0.0f &&
+    /* Turbo too (Fallout 4 VR, 12-29: nothing was learned with it on). Not while pictures are made between the game's or
+     * its eyes take turns: that work is on the GPU beside the game's, and a frame isn't a whole one */
+    if (!frames_wanted() && s->out_cost.last && now_us - s->out_cost.t0 > 10000000 && s->perf.app_gpu_ms > 0.0f &&
         s->perf.comp_gpu_ms > 0.0f && now_us - s->out_cost.last < 100000) {
         s->out_cost.app_ms += s->perf.app_gpu_ms;
         s->out_cost.comp_ms += s->perf.comp_gpu_ms;
         s->out_cost.frame_ms += (double)(now_us - s->out_cost.last) / 1000.0;
         s->out_cost.n++;
+        s->out_part.app_ms += s->perf.app_gpu_ms;
+        s->out_part.comp_ms += s->perf.comp_gpu_ms;
+        s->out_part.frame_ms += (double)(now_us - s->out_cost.last) / 1000.0;
+        /* and the output's size, by parts of 1500 frames: it was only learned at a clean xrDestroySession */
+        if (++s->out_part.n == 1500) {
+            if (output_learns(s))
+                s->out_part.least =
+                    output_learn(s->inst->app_name, s->out_scale, s->out_part.app_ms / 1500.0, s->out_part.comp_ms / 1500.0,
+                                 s->out_part.frame_ms / 1500.0, 1000.0 / psvr2_refresh_hz(), s->out_part.least, true);
+            s->out_part.app_ms = s->out_part.comp_ms = s->out_part.frame_ms = 0.0;
+            s->out_part.n = 0;
+        }
         /* the speed learner while the game runs (at 600 counted frames, then every 3000), not only at a clean
          * xrDestroySession: players close a game from the system, which never ends its session, so Moss II (441:
          * 33-41 fps, 29 ms a frame at 3400x3468) launched at the same size every time and nothing was learned */

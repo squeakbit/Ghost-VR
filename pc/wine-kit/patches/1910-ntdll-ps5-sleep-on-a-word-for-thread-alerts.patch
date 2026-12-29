@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ghost VR <ghostvr@invalid>
+Date: Tue, 29 Dec 2026 17:00:00 +0000
+Subject: [PATCH] ntdll: Sleep on a word for thread alerts.
+
+Every wait of RtlWaitOnAddress, so of critical sections, SRW locks and
+condition variables, slept on a kqueue its thread kept for life. A PS5
+process gets 256 kqueues, however many descriptors it may still open.
+Counted on a console (Fallout 4 VR after New Game, 14.23): 340 threads,
+256 kqueues, 2565 descriptors. From then on kqueue() failed, the wait
+returned at once, and each further thread went round for good with an
+error line every time: 1.5 million lines and 2 frames a second.
+
+Linux and macOS sleep on a word per thread, and _umtx_op does the same
+here (1906 sleeps on it already). An alert is one system call, or none if
+nobody sleeps, where it was a lock, two signal masks and a kevent; and a
+thread holds one descriptor less.
+---
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index 27bc3d9..a8ffcf1 100644
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -199,7 +199,32 @@ static inline int futex_wake_one( const LONG *addr )
+     return __ulock_wake( UL_COMPARE_AND_WAIT, (void *)addr, 0 );
+ }
+ 
+-#endif /* __APPLE__ */
++#elif defined(__PROSPERO__) /* USE_FUTEX is in unix_private.h */
++
++/* FreeBSD's own numbers: UMTX_OP_WAIT_UINT_PRIVATE and UMTX_OP_WAKE_PRIVATE; the time is relative, on the monotonic clock */
++extern int _umtx_op( void *obj, int op, unsigned long val, void *uaddr, void *uaddr2 );
++
++static inline int futex_wait( const LONG *addr, int val, struct timespec *timeout )
++{
++    struct { struct timespec timeout; UINT flags, clockid; } time = { .clockid = 4 /* CLOCK_MONOTONIC */ };
++
++    if (!timeout || timeout->tv_sec > 0x7fffffff)
++        return _umtx_op( (void *)addr, 15, (unsigned int)val, NULL, NULL );
++    if (!timeout->tv_sec && !timeout->tv_nsec)
++    {
++        errno = ETIMEDOUT;
++        return -1;
++    }
++    time.timeout = *timeout;
++    return _umtx_op( (void *)addr, 15, (unsigned int)val, (void *)sizeof(time), &time );
++}
++
++static inline int futex_wake_one( const LONG *addr )
++{
++    return _umtx_op( (void *)addr, 16, 1, NULL, NULL );
++}
++
++#endif
+ 
+ /* create a struct security_descriptor and contained information in one contiguous piece of memory */
+ unsigned int wine_server_alloc_object_attributes( const OBJECT_ATTRIBUTES *attr, struct object_attributes **ret,
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 1feefb6..25cf861 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -288,6 +288,12 @@ extern void process_exit_wrapper( int status ) DECLSPEC_NORETURN;
+ extern size_t server_init_process(void);
+ extern void server_init_process_done(void);
+ extern void server_init_thread( struct thread_data *data );
++/* A thread that waits for an alert sleeps on a word (sync.c), as on Linux and macOS. The kqueue it had instead was one of
++ * 256 a process gets here: with more threads than that every further wait failed at once and its thread went round for
++ * good (Fallout 4 VR: 340 threads, 2 fps). */
++#ifdef __PROSPERO__
++#define USE_FUTEX
++#endif
+ #if defined(__PROSPERO__) && defined(HAVE_KQUEUE) && !defined(USE_FUTEX)
+ extern void ps5_init_thread_alert( struct thread_data *data );
+ extern void ps5_free_thread_alert( struct thread_data *data );
+-- 
+Ghost VR

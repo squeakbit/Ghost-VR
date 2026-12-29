@@ -299,7 +299,8 @@ typedef struct ps5xr_session {
     warp_axis warp[2][2];        /* output warp per eye, across and down (warp.h); strength 0 = off */
     int grid_deg;                /* debug: angle lines every grid_deg degrees (ps5xr.ini grid), -1 = test pattern */
     float out_scale;             /* the output eye's scale this session (output_scale_for) */
-    struct { double app_ms, comp_ms, frame_ms; uint64_t n, t0, last; } out_cost; /* for output_learn */
+    struct { double app_ms, comp_ms, frame_ms; uint64_t n, t0, last; } out_cost; /* this launch, for render_learn_speed */
+    struct { double app_ms, comp_ms, frame_ms; uint64_t n; float least; } out_part; /* its last part, for output_learn */
     uint32_t tm_reports; /* frame timing lines so far (the memory line goes with every 12th) */
     bool out_started;
     bool quad;                 /* begun with quad views: two wide pictures, then two sharp ones */
@@ -541,7 +542,8 @@ void eye_size(uint32_t *w, uint32_t *h);
 void eye_size_at(float scale, uint32_t *w, uint32_t *h);
 float output_scale(void);
 float output_scale_for(const char *app);
-void output_learn(const char *app, float scale, double app_ms, double comp_ms, double frame_ms, double refresh_ms);
+float output_learn(const char *app, float scale, double app_ms, double comp_ms, double frame_ms, double refresh_ms,
+                   float least, bool playing);
 /* how the headset runs for a tile's refresh: always at 120 Hz, the game on all of it or on 60 (xr_instance.c) */
 /* the app still ends frames (a loading screen with no picture is not a render failure: xr_instance.c) */
 bool probe_loop_alive(uint64_t now, uint64_t last_end_out);

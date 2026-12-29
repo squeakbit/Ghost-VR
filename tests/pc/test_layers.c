@@ -1254,7 +1254,15 @@ int main(void)
             {"Earth at 1.7x: steps up", 1.7f, 10.5, 2.0, 16.7, 2.0f, 2.0f, 2, 2},
             {"Earth at 2.5x: trims to keep 20% spare", 2.5f, 11.0, 3.0, 16.7, 2.2f, 2.2f, 2, 2},
             {"RE7 at 1.7x: stays", 1.7f, 18.0, 2.0, 25.0, 1.7f, 1.7f, 3, 3},
-            {"a game near its limit: steps down to fit", 1.7f, 13.0, 2.0, 16.7, 1.0f, 1.3f, 2, 2},
+            {"60 held near its limit: stays sharp", 1.7f, 13.0, 2.0, 16.7, 1.7f, 1.7f, 2, 2},
+            {"after a step down: stays there", 1.2f, 13.0, 1.0, 16.7, 1.2f, 1.2f, 2, 2},
+            {"with room again: grows back", 1.2f, 10.0, 1.0, 16.7, 1.5f, 1.5f, 2, 2},
+            /* 12-29, 1.7x costs 2.9 ms there */
+            {"Fallout 4 VR at 60: 1.0x won't hold it either", 1.7f, 18.0, 2.9, 20.2, 1.7f, 1.7f, 2, 3},
+            {"Fallout 4 VR at 40: stays", 1.7f, 18.0, 2.9, 25.0, 1.7f, 1.7f, 3, 3},
+            {"40 for our 2.9 ms: steps down to 60", 1.7f, 14.5, 2.9, 25.0, 1.15f, 1.15f, 3, 2},
+            {"held up by its CPU: not smaller", 1.7f, 8.0, 2.9, 25.0, 2.1f, 2.15f, 3, 2},
+            {"held up by its CPU, little room: stays", 1.7f, 11.0, 2.9, 25.0, 1.7f, 1.7f, 3, 2},
         };
         for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
             int holds, could;

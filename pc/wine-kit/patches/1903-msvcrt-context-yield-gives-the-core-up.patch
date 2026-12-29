@@ -8,9 +8,8 @@ answered, and a PS5 runs a thread until it gives its core up: with as many
 waiting threads as cores the ones with the work never ran (Fallout 4 VR
 after New Game, /gvr 674). It is SwitchToThread now, and Sleep(1) once a
 thread has waited for 0.2 ms, for threads of a lower priority.
-Context::_SpinYield, a stub too, does the same. patch_yield.py makes the
-same change in DLLs that are already built; tests/pc/wineyield runs both
-on a simulated console scheduler.
+Context::_SpinYield, a stub too, does the same. tests/pc/wineyield runs
+it on a simulated console scheduler.
 ---
 diff --git a/dlls/msvcrt/concurrency.c b/dlls/msvcrt/concurrency.c
 index cf35993..a842253 100644

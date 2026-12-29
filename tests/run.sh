@@ -737,8 +737,8 @@ cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$out"
     "$out/test_steam_interfaces" | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 # Media Foundation movies on FFmpeg in winedmo.dll (pc/winedmo) under the Mac's Wine 11; skipped without it
 GVR_REG_TOOL="$out/test_reg_ensure" bash tests/winedmo/run.sh "$out" | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
-# Visual C++'s Context::Yield in the DLLs we ship, on a simulated console scheduler (Fallout 4 VR 674)
-bash tests/pc/wineyield/run.sh "" "$out/wineyield" | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+# Visual C++'s parallel loops in the DLLs we ship: who waits gives its core up, chores share the threads (Fallout 4 VR)
+bash tests/pc/winecrt.sh "" "$out/winecrt" | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 # Wine's video decoders without a Direct3D manager (pc/wine-kit/patch_d3d_manager.py, G-Rebels 686): the kits' own, under Wine
 bash tests/pc/winedecoder/run.sh "" "$out/winedecoder" | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 # OpenGL ES 3.2 from the kits' Mesa (engine/gv_gles32.h, Silent Hill 3 Quest VR 738): its version table, patched by gv-tool, under Wine
@@ -807,7 +807,11 @@ for patch in sys.argv[2:]:
             part = re.sub(r'^(---|\+\+\+) (/dev/null|[ab]/include/wine/(.*))$', lambda k: f'{k[1]} {k[2] if k[2] == "/dev/null" else k[3]}', part, flags=re.M)
             subprocess.run(['patch', '-s', '-p0', '-d', sys.argv[1]], input=part, text=True, check=True)
 PY
+    # a thread's alert sleeps on a word (1910): the two functions as they are in the patch
+    sed -n '/^+extern int _umtx_op/,/^+#endif/p' pc/wine-kit/patches/1910-*.patch | sed 's/^+//; /^#endif/d' >"$out/sync/thread_alert.inc"
     for san in address,undefined thread; do
+        cc -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsanitize=$san -I"$out/sync" -o "$out/test_thread_alert" tests/pc/test_thread_alert.c &&
+            "$out/test_thread_alert" | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
         for t in spin sleep; do
             cc -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsanitize=$san -I"$out/sync" -o "$out/test_sync_$t" "tests/pc/test_sync_$t.c" &&
                 "$out/test_sync_$t" || fail=1
@@ -1215,6 +1219,8 @@ node --no-warnings tests/app/test_ps5files.mjs | tail -1; [ "${PIPESTATUS[0]}" =
 node --no-warnings tests/app/test_apps.mjs | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 # What makers send in: checks, review cards, who may tick what, updates, a player's fix (tools/gvr_desk.py)
 python3 -I tests/app/test_gvr_desk.py | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+# The buttons under #rules on Discord: the popups, the role they give, what /gvr says about a game (tools/gvr_rules.py)
+python3 -I tests/app/test_gvr_rules.py | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 # Everyone whose commits are in a release is named by it (tools/contributors.py)
 python3 -I tests/app/test_contributors.py | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 node --no-warnings tests/app/test_realvr.mjs | tail -1; [ "${PIPESTATUS[0]}" = 0 ] || fail=1

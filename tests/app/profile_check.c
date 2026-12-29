@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
   fclose(f);
   static PwGameProfile profile;
   const int status = pw_game_profile_parse(text, length, &profile);
-  printf("parse %d env=%zu turns=%d clock=%d\n", status, (size_t)profile.debug_env_count, profile.runtime.thread_scheduling,
-         profile.runtime.fast_clock);
+  printf("parse %d env=%zu turns=%d clock=%d version=%d\n", status, (size_t)profile.debug_env_count, profile.runtime.thread_scheduling,
+         profile.runtime.fast_clock, pw_game_profile_version(&profile));
   return status != 0;
 }

@@ -1,4 +1,4 @@
-Subject: tiles of REFramework games read the clock from the TSC ([runtime] fast_clock)
+Subject: tiles of PC games read the clock from the TSC and draw in wave32 ([runtime] fast_clock, version)
 
 diff --git a/native/wine64_main.c b/native/wine64_main.c
 index fb3b2f6..c702d8e 100644
@@ -21,28 +21,31 @@ index fb3b2f6..c702d8e 100644
          ENTRY_KEY("args", entry.args) ENTRY_KEY("winedebug", entry.winedebug)
          ENTRY_KEY("steam_appid", entry.steam_appid) ENTRY_KEY("steam_dir", entry.steam_dir)
          ENTRY_KEY("dlc_prefix", entry.dlc_prefix) ENTRY_KEY("graphics", entry.graphics)
-@@ -2246,6 +2247,20 @@ static int tile_takes_turns(void)
+@@ -2246,6 +2247,23 @@ static int tile_takes_turns(void)
      return 0;
  }
  
 +/* The profile's [runtime] section, or "". fast_clock: QueryPerformanceCounter from the TSC, once the title has measured it
 + * twice and both agree (patch 0900). REFramework and its scripts ask for the time all through an RE Engine frame, on the
-+ * game's own thread, and each time was a system call of about a microsecond (RESIDENT EVIL 7, 12-28). */
++ * game's own thread, and each time was a system call of about a microsecond (RESIDENT EVIL 7, 12-28); every engine's
++ * frame loop and DXVK ask too. version 2: pixel shaders in the driver's wave32, as Playden runs its games since 0.14.
++ * Version 1, what a profile without the line is, keeps them in wave64, inside which the console's GPU can stop for good
++ * (Stray on every load; Playden's Mesa 10-24). Quest games stay as they are: their Wine knows neither. */
 +static const char *tile_runtime_section(void)
 +{
-+    static char section[80];
-+    const int turns = tile_takes_turns(), clock = !strcmp(entry.method, "refw");
++    static char section[96];
++    const int turns = tile_takes_turns(), pc = strcmp(entry.method, "quest") != 0;
 +
-+    if (!turns && !clock) return "";
++    if (!turns && !pc) return "";
 +    snprintf(section, sizeof(section), "[runtime]\n%s%s\n", turns ? "thread_scheduling = true\n" : "",
-+             clock ? "fast_clock = true\n" : "");
++             pc ? "version = 2\nfast_clock = true\n" : "");
 +    return section;
 +}
 +
  /* The profile for the folder found. Returns 1 written, 0 already so, -1 failed. */
  static int tile_write_profile(const char *path, const char *dir)
  {
-@@ -2271,7 +2286,7 @@ static int tile_write_profile(const char *path, const char *dir)
+@@ -2271,7 +2289,7 @@ static int tile_write_profile(const char *path, const char *dir)
          "[display]\ndesktop = 1920x1080\nshow_fps = false\n\n[input]\nmode = xinput\n\n%s[debug]\n",
          entry.name, entry.profile, entry.name, windows, exe, windows, entry.args[0] ? "arguments = " : "", entry.args,
          entry.args[0] ? "\n" : "", entry.overrides, entry.profile, entry.graphics[0] ? entry.graphics : "dxvk",

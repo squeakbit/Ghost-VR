@@ -843,13 +843,16 @@ float output_scale_for(const char *app)
     return s >= OUTPUT_LEAST && s <= OUTPUT_MOST ? s : OUTPUT_FIRST;
 }
 
-/* After a launch, from its means (the first 10 s left out): the game's GPU time, ours, the time
+/* From the means of a launch, or of a part of it (the first 10 s left out): the game's GPU time, ours, the time
  * from one frame to the next and the headset's refresh. A game shows a frame every n refreshes
  * (120, 60, 40 at 120 Hz); "could" is the smallest n its own GPU time fits in (95%). When it ran
- * slower than that, our output is what cost it its rate (The Lab at 1.7x, 11-06: 7.4 ms of its own
- * fit 120 Hz, with our 1.5 ms it ran at 60): the output steps down to the largest scale that keeps
- * both inside 95% of that step, 1.0x at least. Otherwise it steps up toward 2.5x, at most 25% a
- * launch, while both fit in 80% of the step it holds. */
+ * slower than that and our output is what cost it its rate (The Lab at 1.7x, 11-06: 7.4 ms of its own
+ * fit 120 Hz, with our 1.5 ms it ran at 60), the output steps down to the largest scale that keeps
+ * both inside 95% of that step, 1.0x at least, unless 1.0x wouldn't bring that step back either.
+ * Otherwise it steps up toward 2.5x, at most 25% a launch, while both fit in 80% of the step it
+ * holds or could (a game paced to 60, or held up by its CPU), and trims back to that, though not
+ * below the 1.7x every game starts at: one that holds its rate there gains nothing from a softer
+ * picture. */
 float output_next(float scale, double app_ms, double comp_ms, double frame_ms, double refresh_ms, int *holds,
                   int *could)
 {
@@ -859,17 +862,19 @@ float output_next(float scale, double app_ms, double comp_ms, double frame_ms, d
     int best = 1;
     while (best < 4 && app_ms > 0.95 * best * refresh_ms)
         best++;
-    double next;
-    if (best < now) {
-        const double room = 0.95 * best * refresh_ms - app_ms;
-        next = room > 0.0 ? sqrt(room / k) : OUTPUT_LEAST;
-        if (next > scale)
-            next = scale;
+    double next = scale;
+    const double faster = 0.95 * best * refresh_ms - app_ms;
+    if (best < now && comp_ms > faster) {
+        if (app_ms + k * OUTPUT_LEAST * OUTPUT_LEAST <= best * refresh_ms)
+            next = fmin(scale, faster > 0.0 ? sqrt(faster / k) : OUTPUT_LEAST);
     } else {
-        const double room = 0.8 * now * refresh_ms - app_ms;
-        next = room > 0.0 ? sqrt(room / k) : OUTPUT_LEAST;
+        const double room = 0.8 * (best < now ? best : now) * refresh_ms - app_ms;
+        const double least = scale < OUTPUT_FIRST ? scale : OUTPUT_FIRST;
+        next = room > 0.0 ? sqrt(room / k) : least;
         if (next > scale * 1.25)
             next = scale * 1.25;
+        if (next < least)
+            next = least;
     }
     next = next < OUTPUT_LEAST ? OUTPUT_LEAST : next > OUTPUT_MOST ? OUTPUT_MOST : next;
     *holds = now;
@@ -877,17 +882,32 @@ float output_next(float scale, double app_ms, double comp_ms, double frame_ms, d
     return (float)(floor(next * 20.0 + 0.5) / 20.0);
 }
 
-void output_learn(const char *app, float scale, double app_ms, double comp_ms, double frame_ms, double refresh_ms)
+/* `least`: the smallest any part of this launch asked for so far, 0 none (a menu at 120 fps doesn't undo what the
+ * levels need). While the game runs (`playing`) the size doesn't grow past what every game starts at: larger ones are
+ * for a launch that ended by itself and is known whole. Gives back the new least. */
+float output_learn(const char *app, float scale, double app_ms, double comp_ms, double frame_ms, double refresh_ms,
+                   float least, bool playing)
 {
     if (*cfg_str("output_scale", "") || scale <= 0.0f || app_ms <= 0.0 || comp_ms <= 0.0 || frame_ms <= 0.0 ||
         refresh_ms <= 0.0)
-        return;
+        return least;
     int now, best;
-    const float next = output_next(scale, app_ms, comp_ms, frame_ms, refresh_ms, &now, &best);
+    float next = output_next(scale, app_ms, comp_ms, frame_ms, refresh_ms, &now, &best);
+    if (next < scale && (least <= 0.0f || next < least))
+        least = next;
+    if (least > 0.0f && next > least)
+        next = least;
+    const float most = scale > OUTPUT_FIRST ? scale : OUTPUT_FIRST;
+    if (playing && next > most)
+        next = most;
+    const float was = output_read(app);
+    if (fabsf(next - (was > 0.0f ? was : OUTPUT_FIRST)) < 0.01f)
+        return least; /* what the next launch gets already */
     output_write(app, next);
     XRLOG("output size for \"%s\": %.2fx next launch (this one %.2fx: game GPU %.1f ms, ours %.1f ms, a frame every "
           "%.1f ms of %.1f ms refreshes; it holds 1 in %d, could hold 1 in %d)",
           app, (double)next, (double)scale, app_ms, comp_ms, frame_ms, refresh_ms, now, best);
+    return least;
 }
 
 /* How the headset runs, from ps5xr.ini's or the tile's refresh (PW_PS5XR_REFRESH). Always its 120 Hz mode: a game that
@@ -933,7 +953,8 @@ float warp_strength(void)
 typedef struct {
     float ok, fail, tried;
     int pending;
-    int mem; /* a failure came with the console's direct memory run out: sizes below 2000x2040 are tried too */
+    int mem; /* a failure came with memory run out: sizes below 2000x2040 are tried too. 3: the console's direct memory;
+              * 1: the graphics memory budget, or either (records up to 1.5.3), see probe_past_budget */
     float speed; /* the largest size that keeps the game's GPU work near 15 ms a frame (0: no cap) */
 } probe_rec;
 
@@ -975,6 +996,10 @@ static struct {
     uint64_t mem_least; /* the smallest largest-free direct memory block seen this launch */
     int mem_low_s;      /* seconds in a row it has been under PROBE_MEM_LOW */
     int vk_low_s;       /* seconds in a row the game's Vulkan device-local heap was within PROBE_MEM_LOW of its budget */
+    int vk_past_s;      /* and past it by more than that */
+    bool budget_said, budget_open; /* a verdict from the budget alone stands; whether this launch's was still open then */
+    probe_rec budget_was; /* the record before it, to take it back */
+    uint64_t tell_at_us;  /* when the player is told about it, 0: nothing to tell */
     pthread_t thread;
 } probe = {.lock = PTHREAD_MUTEX_INITIALIZER, .mem_least = UINT64_MAX};
 
@@ -1182,7 +1207,9 @@ void render_size_asked(const char *game, uint32_t ask_w, uint32_t ask_h, uint32_
     probe.at_us = 0;
     probe.mem_least = UINT64_MAX;
     probe.mem_low_s = 0;
-    probe.vk_low_s = 0;
+    probe.vk_low_s = probe.vk_past_s = 0;
+    probe.budget_said = false;
+    probe.tell_at_us = 0;
     pthread_mutex_unlock(&probe.lock);
     uint32_t ew, eh, okw = 0, okh = 0, fw = 0, fh = 0;
     eye_size_at(output_scale_for(game), &ew, &eh);
@@ -1446,6 +1473,43 @@ static void dmem_census_line(int why, uint64_t largest, uint64_t now)
     dmem_watch.at_us = now;
 }
 
+#define PROBE_RAN_OUT "This game ran out of console memory. Close it and start it again: Ghost VR gives it a smaller " \
+                      "picture size and smaller textures next time."
+/* A game that is past its graphics memory budget and runs on isn't stopped by it: Fallout 4 VR holds 9.5 GB of an 8 GB
+ * budget with 6.6 GB of direct memory free, where Ghostrunner 461 failed at 8243 of 8192 MB. Fallout's way there counted
+ * as run out at every size, down to 1605x1637. So a verdict that came from the budget alone is taken back, and a record
+ * that puts the game below 2000x2040, not known to be from direct memory (mem 1), goes back to 2000x2040 once the game
+ * has run 10 s like that with 3 GB free. Called with probe.lock held, once a second. */
+static void probe_past_budget(uint64_t largest, uint64_t used, uint64_t budget)
+{
+    if (probe.budget_said) {
+        probe.budget_said = false;
+        probe.tell_at_us = 0;
+        probe_write(probe.app, &probe.budget_was);
+        probe.watch = !probe.fixed;
+        probe.open = probe.budget_open;
+        probe.mem_watch = true;
+        XRLOG("render: \"%s\" runs on past its graphics memory budget (%llu of %llu MB): %ux%u isn't too large after all",
+              probe.app, (unsigned long long)(used >> 20), (unsigned long long)(budget >> 20), probe.w, probe.h);
+    }
+    if (!probe.vk_past_s || probe.vk_past_s % 10 || largest == UINT64_MAX || largest < (3ull << 30))
+        return;
+    const float target = cfg_float("render_target", 1.7f), base = target > 1.0f ? 1.0f / target : 1.0f;
+    probe_rec r = {0.0f, 2.0f, 0.0f, 0, 0};
+    if (!probe_read(probe.app, &r) || r.mem != 1 || r.fail > base + PROBE_SAME)
+        return;
+    r.ok = base;
+    r.fail = base * 1.02f; /* settled there */
+    r.pending = r.mem = 0;
+    probe_write(probe.app, &r);
+    probe.open = false;
+    uint32_t w, h;
+    probe_size(base, &w, &h);
+    XRLOG("render: \"%s\" has %llu of %llu MB of graphics memory in use and %llu MB free beside it: it never ran out, the "
+          "next launch renders at %ux%u again", probe.app, (unsigned long long)(used >> 20),
+          (unsigned long long)(budget >> 20), (unsigned long long)(largest >> 20), w, h);
+}
+
 /* Frames that stop for 20 s with the headset worn at any point of the launch, or none in the first 60 s
  * of the session, while the app has stopped ending frames: this size failed
  * (the game hangs; the player closes it, and the next launch tries smaller). */
@@ -1468,10 +1532,19 @@ static void *probe_watch(void *arg)
         if (largest < probe.mem_least)
             probe.mem_least = largest;
         probe.mem_low_s = largest < PROBE_MEM_LOW ? probe.mem_low_s + 1 : 0;
-        /* the game's own Vulkan budget too: DXVK fails there first (Ghostrunner 461) */
+        /* the game's own Vulkan budget too: DXVK fails there first (Ghostrunner 461). Near it, that is: well past it, it
+         * wasn't the game's limit */
         uint64_t vk_used = 0, vk_budget = 0;
-        const int vk_full = vk_device_local_budget(&vk_used, &vk_budget) && vk_used + PROBE_MEM_LOW > vk_budget;
-        probe.vk_low_s = vk_full ? probe.vk_low_s + 1 : 0;
+        const bool vk_known = vk_device_local_budget(&vk_used, &vk_budget);
+        const bool vk_past = vk_known && vk_used >= vk_budget + PROBE_MEM_LOW;
+        probe.vk_low_s = vk_known && !vk_past && vk_used + PROBE_MEM_LOW > vk_budget ? probe.vk_low_s + 1 : 0;
+        probe.vk_past_s = vk_past ? probe.vk_past_s + 1 : 0;
+        if (vk_past)
+            probe_past_budget(largest, vk_used, vk_budget);
+        if (probe.tell_at_us && now >= probe.tell_at_us) {
+            probe.tell_at_us = 0;
+            probe_tell(PROBE_RAN_OUT);
+        }
         /* two seconds in a row: a dip while a level loads that frees itself again doesn't cost the size. Worn or
          * not: memory runs out the same with the headset down, and the sensor can read "off" for a whole launch that
          * was played (HL:A 499: worn 0 from open to exit, recentred, 50 fps, under 256 MB for 25 s, then DXVK's
@@ -1480,27 +1553,34 @@ static void *probe_watch(void *arg)
             /* The console's direct memory ran out while the game renders at this size: count it against the
              * size whether or not frames stop (Titanic 372/373 went on drawing a black picture). A fixed size too:
              * the next launch keeps under it (HL:A 744 ran 130 s on 217 MB, then died, with nothing recorded) */
-            const bool was_fixed = probe.fixed;
-            probe.watch = probe.open = probe.mem_watch = false;
+            const bool was_fixed = probe.fixed, direct = probe.mem_low_s >= 2;
             probe_rec r = {0.0f, 2.0f, 0.0f, 0, 0};
             probe_read(probe.app, &r);
+            if (!direct) {
+                probe.budget_was = r;
+                probe.budget_said = true;
+                probe.budget_open = probe.open;
+            }
+            probe.watch = probe.open = probe.mem_watch = false;
             if (probe.f < r.fail)
                 r.fail = probe.f;
             if (r.ok >= r.fail - PROBE_SAME)
                 r.ok = 0.0f;
             r.pending = 0;
-            r.mem = 1;
+            r.mem |= direct ? 3 : 1;
             probe_write(probe.app, &r);
             dmem_watch.forced = true;
             XRLOG("render: \"%s\" ran %s out at %ux%u%s (largest free block %llu MB; graphics heap %llu of %llu MB; "
                   "frame %lu): the next launch tries smaller",
-                  probe.app, probe.mem_low_s >= 2 ? "the console's direct memory" : "its graphics memory budget", probe.w,
+                  probe.app, direct ? "the console's direct memory" : "its graphics memory budget", probe.w,
                   probe.h, was_fixed ? ", the size set for it" : "", (unsigned long long)(largest >> 20),
                   (unsigned long long)(vk_used >> 20), (unsigned long long)(vk_budget >> 20), (unsigned long)probe.frames);
-            probe_tell(was_fixed ? "This game ran out of console memory at the picture size set for it. Close it and start "
-                                   "it again: Ghost VR gives it a smaller picture size and smaller textures next time."
-                                 : "This game ran out of console memory. Close it and start it again: Ghost VR gives it a "
-                                   "smaller picture size and smaller textures next time.");
+            if (!direct) /* the game may still go past it */
+                probe.tell_at_us = now + 10000000u;
+            else
+                probe_tell(was_fixed ? "This game ran out of console memory at the picture size set for it. Close it and start "
+                                       "it again: Ghost VR gives it a smaller picture size and smaller textures next time."
+                                     : PROBE_RAN_OUT);
         } else if (probe.watch && probe.frames != probe.frames_at) {
             probe.frames_at = probe.frames;
             probe.at_us = now;
@@ -1547,7 +1627,7 @@ static void *probe_watch(void *arg)
             r.pending = 0;
             /* memory that ran out before the frames stopped lets the next sizes go below 2000x2040 */
             const bool mem = probe.mem_least < PROBE_MEM_LOW;
-            r.mem |= mem;
+            r.mem |= mem ? 3 : 0;
             probe_write(probe.app, &r);
             XRLOG("render: \"%s\" stopped rendering at %ux%u (frame %lu, headset worn): the next launch tries smaller",
                   probe.app, probe.w, probe.h, (unsigned long)probe.frames);

@@ -221,6 +221,7 @@ class Desk:
         self.wake = threading.Event()
         self.codes, self.tries, self.tags, self.guild = {}, {}, None, None
         self.until = 0   # GitHub said to wait until then
+        self.rules = None   # the buttons under #rules (gvr_rules.py), once the server has them
         try:
             self.data = json.loads(self.path.read_text())
         except (OSError, ValueError):
@@ -695,6 +696,8 @@ class Desk:
             return self.maker_pressed(kind, rest, data, event, user, roles)
         if what == 'mv':
             return self.staff_pressed(kind, rest, data, user, roles)
+        if what == 'rules' and self.rules:
+            return self.rules.pressed(kind, rest, data, event, user)
         return None
 
     def maker_pressed(self, kind, rest, data, event, user, roles):

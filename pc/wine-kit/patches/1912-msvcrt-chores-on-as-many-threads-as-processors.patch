@@ -1,0 +1,327 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ghost VR <ghostvr@invalid>
+Date: Tue, 29 Dec 2026 18:00:00 +0000
+Subject: [PATCH] msvcrt: Run chores on as many threads as there are processors.
+
+Every chore scheduled asked the thread pool for a thread of its own.
+Fallout 4 VR's parallel loops had 369 threads on a console with 13
+processors, all of them raised above normal, taking turns at chores of a
+few microseconds each: the thread that draws waited for its turn.
+
+As on Windows, a scheduler now has at most as many threads at its chores
+as it has processors. One that blocks, yields for longer than 0.2 ms or
+says it will wait (Oversubscribe, a stub until now) gives its place up
+meanwhile, so the chore it waits for always finds a thread. A thread out
+of chores looks for more for 50 us before it goes: the next loop is often
+that close. A long yield sleeps 0.1 ms, not Sleep(1).
+
+tests/pc/winechores runs all of that.
+---
+diff --git a/dlls/msvcrt/concurrency.c b/dlls/msvcrt/concurrency.c
+index 90482c0..fd3f2fa 100644
+--- a/dlls/msvcrt/concurrency.c
++++ b/dlls/msvcrt/concurrency.c
+@@ -121,6 +121,9 @@ typedef struct {
+     struct list beacons;
+     struct task_frame *task_frame;
+     size_t inline_depth;
++    struct ThreadScheduler *worker_of; /* this thread is one of that scheduler's workers at the moment */
++    struct ThreadScheduler *oversubscribed_from;
++    LONG oversubscribed;
+ } ExternalContextBase;
+ extern const vtable_ptr ExternalContextBase_vtable;
+ static void ExternalContextBase_ctor(ExternalContextBase*);
+@@ -152,7 +155,7 @@ typedef struct Scheduler {
+         void, (Scheduler*,void (__cdecl*)(void*),void*), (this,proc,data))
+ #endif
+ 
+-typedef struct {
++typedef struct ThreadScheduler {
+     Scheduler scheduler;
+     LONG ref;
+     unsigned int id;
+@@ -163,6 +166,7 @@ typedef struct {
+     HANDLE *shutdown_events;
+     CRITICAL_SECTION cs;
+     struct list scheduled_chores;
++    unsigned int workers; /* threads that run scheduled_chores and aren't blocked, protected by cs */
+ } ThreadScheduler;
+ extern const vtable_ptr ThreadScheduler_vtable;
+ 
+@@ -1083,25 +1087,46 @@ void __cdecl Context_Block(void)
+     call_Context_Block(ctx);
+ }
+ 
++static ULONGLONG time_us(void)
++{
++    static LARGE_INTEGER freq;
++    LARGE_INTEGER now;
++
++    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
++    QueryPerformanceCounter(&now);
++    return now.QuadPart * 1000000 / freq.QuadPart;
++}
++
++static struct ThreadScheduler *worker_blocks(ExternalContextBase*);
++static void worker_goes_on(ExternalContextBase*, struct ThreadScheduler*);
++static void oversubscribe_context(ExternalContextBase*, bool);
++
+ /* The headers' inline code calls this until what it waits for has come, once in 4000 turns of its loop
+  * (0.1 ms). The thread with the work may need the core: give it up, and sleep once the wait isn't a
+- * short one, so that every other thread gets a core. Times are in units of QueryPerformanceCounter. */
++ * short one, so that every other thread gets a core. */
+ static void yield_to_others(void)
+ {
+     static struct { DWORD last, start; } waits[32];
+-    DWORD slot = (GetCurrentThreadId() / 4) % ARRAY_SIZE(waits);
+-    LARGE_INTEGER freq, now;
++    DWORD slot = (GetCurrentThreadId() / 4) % ARRAY_SIZE(waits), now = time_us();
+ 
+-    QueryPerformanceFrequency(&freq);
+-    QueryPerformanceCounter(&now);
+-    if (now.u.LowPart - waits[slot].last > freq.QuadPart / 1000)
+-        waits[slot].start = now.u.LowPart;
+-    if (now.u.LowPart - waits[slot].start < freq.QuadPart / 5000)
++    if (now - waits[slot].last > 1000)
++        waits[slot].start = now;
++    if (now - waits[slot].start < 200)
+         SwitchToThread();
+     else
+-        Sleep(1);
+-    QueryPerformanceCounter(&now);
+-    waits[slot].last = now.u.LowPart;
++    {
++        ExternalContextBase *ctx = (ExternalContextBase*)try_get_current_context();
++        struct ThreadScheduler *scheduler = NULL;
++        LARGE_INTEGER nap;
++
++        if (ctx && ctx->context.vtable == &ExternalContextBase_vtable)
++            scheduler = worker_blocks(ctx);
++        nap.QuadPart = -1000;
++        NtDelayExecution(FALSE, &nap);
++        if (scheduler)
++            worker_goes_on(ctx, scheduler);
++    }
++    waits[slot].last = time_us();
+ }
+ 
+ /* ?Yield@Context@Concurrency@@SAXXZ */
+@@ -1147,7 +1172,12 @@ bool __cdecl Context_IsCurrentTaskCollectionCanceling(void)
+ /* ?Oversubscribe@Context@Concurrency@@SAX_N@Z */
+ void __cdecl Context_Oversubscribe(bool begin)
+ {
+-    FIXME("(%x)\n", begin);
++    ExternalContextBase *ctx = (ExternalContextBase*)get_current_context();
++
++    TRACE("(%x)\n", begin);
++
++    if (ctx->context.vtable == &ExternalContextBase_vtable)
++        oversubscribe_context(ctx, begin);
+ }
+ 
+ /* ?ScheduleGroupId@Context@Concurrency@@SAIXZ */
+@@ -1229,10 +1259,14 @@ void __thiscall ExternalContextBase_Block(ExternalContextBase *this)
+     TRACE("(%p)->()\n", this);
+ 
+     blocked = InterlockedIncrement(&this->blocked);
+-    while (blocked >= 1)
++    if (blocked >= 1)
+     {
+-        RtlWaitOnAddress(&this->blocked, &blocked, sizeof(LONG), NULL);
+-        blocked = this->blocked;
++        struct ThreadScheduler *scheduler = worker_blocks(this);
++
++        while ((blocked = this->blocked) >= 1)
++            RtlWaitOnAddress(&this->blocked, &blocked, sizeof(LONG), NULL);
++        if (scheduler)
++            worker_goes_on(this, scheduler);
+     }
+ }
+ 
+@@ -1252,7 +1286,8 @@ DEFINE_THISCALL_WRAPPER(ExternalContextBase_Oversubscribe, 8)
+ void __thiscall ExternalContextBase_Oversubscribe(
+         ExternalContextBase *this, bool oversubscribe)
+ {
+-    FIXME("(%p)->(%x) stub\n", this, oversubscribe);
++    TRACE("(%p)->(%x)\n", this, oversubscribe);
++    oversubscribe_context(this, oversubscribe);
+ }
+ 
+ DEFINE_THISCALL_WRAPPER(ExternalContextBase_Alloc, 8)
+@@ -1903,6 +1938,7 @@ static ThreadScheduler* ThreadScheduler_ctor(ThreadScheduler *this,
+     this->cs.DebugInfo->Spare[0] = (DWORD_PTR)(__FILE__ ": ThreadScheduler");
+ 
+     list_init(&this->scheduled_chores);
++    this->workers = 0;
+     return this;
+ }
+ 
+@@ -2584,6 +2620,66 @@ static void __cdecl chore_wrapper(_UnrealizedChore *chore)
+     __FINALLY_CTX(chore_wrapper_finally, chore)
+ }
+ 
++static void __cdecl _StructuredTaskCollection_scheduler_cb(void*);
++
++/* Chores are run by as many threads as the scheduler has processors, however many were scheduled: a loop's
++ * chore needs no thread of its own, and hundreds of them in turn cost more than the work. A worker that
++ * blocks doesn't count, so there is always one for the chore it waits for. Call with cs held;
++ * the caller calls start_worker without it if this is TRUE. */
++static BOOL needs_worker(ThreadScheduler *scheduler)
++{
++    if (list_empty(&scheduler->scheduled_chores) || scheduler->workers >= max(scheduler->virt_proc_no, 1))
++        return FALSE;
++    scheduler->workers++;
++    return TRUE;
++}
++
++static void start_worker(ThreadScheduler *scheduler)
++{
++    call_Scheduler_ScheduleTask(&scheduler->scheduler, _StructuredTaskCollection_scheduler_cb, NULL);
++}
++
++/* the scheduler if the thread was a worker, for worker_goes_on */
++static ThreadScheduler *worker_blocks(ExternalContextBase *ctx)
++{
++    ThreadScheduler *scheduler = ctx->worker_of;
++    BOOL start;
++
++    if (!scheduler)
++        return NULL;
++    ctx->worker_of = NULL;
++    EnterCriticalSection(&scheduler->cs);
++    scheduler->workers--;
++    start = needs_worker(scheduler);
++    LeaveCriticalSection(&scheduler->cs);
++    if (start)
++        start_worker(scheduler);
++    return scheduler;
++}
++
++static void worker_goes_on(ExternalContextBase *ctx, ThreadScheduler *scheduler)
++{
++    EnterCriticalSection(&scheduler->cs);
++    scheduler->workers++; /* may be one too many until the next chore is done */
++    LeaveCriticalSection(&scheduler->cs);
++    ctx->worker_of = scheduler;
++}
++
++/* a worker that is about to wait for something the scheduler can't see */
++static void oversubscribe_context(ExternalContextBase *ctx, bool begin)
++{
++    if (begin)
++    {
++        if (!ctx->oversubscribed++)
++            ctx->oversubscribed_from = worker_blocks(ctx);
++    }
++    else if (ctx->oversubscribed && !--ctx->oversubscribed && ctx->oversubscribed_from)
++    {
++        worker_goes_on(ctx, ctx->oversubscribed_from);
++        ctx->oversubscribed_from = NULL;
++    }
++}
++
+ static BOOL pick_and_execute_chore(ThreadScheduler *scheduler)
+ {
+     struct list *entry;
+@@ -2616,14 +2712,50 @@ static BOOL pick_and_execute_chore(ThreadScheduler *scheduler)
+ 
+ static void __cdecl _StructuredTaskCollection_scheduler_cb(void *data)
+ {
+-    pick_and_execute_chore((ThreadScheduler*)get_current_scheduler());
++    ThreadScheduler *scheduler = (ThreadScheduler*)get_current_scheduler();
++    ExternalContextBase *ctx = (ExternalContextBase*)get_current_context();
++    ULONGLONG idle = 0, now;
++    BOOL done;
++
++    if (scheduler->scheduler.vtable != &ThreadScheduler_vtable || ctx->context.vtable != &ExternalContextBase_vtable)
++    {
++        ERR("unknown scheduler or context set\n");
++        return;
++    }
++
++    ctx->worker_of = scheduler;
++    for (;;)
++    {
++        if (pick_and_execute_chore(scheduler))
++        {
++            idle = 0;
++            continue;
++        }
++        /* the next loop's chores are often a few microseconds away */
++        now = time_us();
++        if (!idle) idle = now;
++        if (now - idle < 50)
++        {
++            SwitchToThread();
++            continue;
++        }
++        EnterCriticalSection(&scheduler->cs);
++        done = list_empty(&scheduler->scheduled_chores) || scheduler->workers > max(scheduler->virt_proc_no, 1);
++        if (done)
++            scheduler->workers--;
++        LeaveCriticalSection(&scheduler->cs);
++        if (done)
++            break;
++    }
++    ctx->worker_of = NULL;
+ }
+ 
+ static bool schedule_chore(_StructuredTaskCollection *this,
+-        _UnrealizedChore *chore, Scheduler **pscheduler)
++        _UnrealizedChore *chore, ThreadScheduler **pscheduler)
+ {
+     struct scheduled_chore *sc;
+     ThreadScheduler *scheduler;
++    BOOL start;
+ 
+     if (chore->task_collection) {
+         invalid_multiple_scheduling e;
+@@ -2649,9 +2781,10 @@ static bool schedule_chore(_StructuredTaskCollection *this,
+ 
+     EnterCriticalSection(&scheduler->cs);
+     list_add_head(&scheduler->scheduled_chores, &sc->entry);
++    start = needs_worker(scheduler);
+     LeaveCriticalSection(&scheduler->cs);
+-    *pscheduler = &scheduler->scheduler;
+-    return TRUE;
++    *pscheduler = scheduler;
++    return start;
+ }
+ 
+ #if _MSVCR_VER >= 110
+@@ -2664,15 +2797,13 @@ void __thiscall _StructuredTaskCollection__Schedule_loc(
+         _StructuredTaskCollection *this, _UnrealizedChore *chore,
+         /*location*/void *placement)
+ {
+-    Scheduler *scheduler;
++    ThreadScheduler *scheduler;
+ 
+     TRACE("(%p %p %p)\n", this, chore, placement);
+ 
+     if (schedule_chore(this, chore, &scheduler))
+-    {
+-        call_Scheduler_ScheduleTask_loc(scheduler,
++        call_Scheduler_ScheduleTask_loc(&scheduler->scheduler,
+                 _StructuredTaskCollection_scheduler_cb, NULL, placement);
+-    }
+ }
+ 
+ #endif /* _MSVCR_VER >= 110 */
+@@ -2684,15 +2815,12 @@ DEFINE_THISCALL_WRAPPER(_StructuredTaskCollection__Schedule, 8)
+ void __thiscall _StructuredTaskCollection__Schedule(
+         _StructuredTaskCollection *this, _UnrealizedChore *chore)
+ {
+-    Scheduler *scheduler;
++    ThreadScheduler *scheduler;
+ 
+     TRACE("(%p %p)\n", this, chore);
+ 
+     if (schedule_chore(this, chore, &scheduler))
+-    {
+-        call_Scheduler_ScheduleTask(scheduler,
+-                _StructuredTaskCollection_scheduler_cb, NULL);
+-    }
++        start_worker(scheduler);
+ }
+ 
+ static void CALLBACK exception_ptr_rethrow_finally(BOOL normal, void *data)

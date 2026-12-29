@@ -46,6 +46,7 @@ usage: compat_server.py --data <folder> [--port 8791] [--fixes-repo <GitHub repo
   GET  /gvr/v1/mods.json, /gvr/mods...           the community mods: gvr_mods.py, beside this file
   /gvr/v1/mods/submit, /gvr/v1/mods/fix, /gvr/v1/link, /gvr/v1/discord
                                                  how mods and shared fixes come in: gvr_desk.py, beside this file
+                                                 (and the buttons under #rules on Discord: gvr_rules.py)
   GET  /gvr/v1/health
 
   Showcase (clips players send from the app, posted on Discord once the owner approves them):
@@ -110,6 +111,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent))   # python3 -I leaves this file's own folder out
 from gvr_desk import Desk  # noqa: E402
 from gvr_mods import GITHUB, Mods, Stats  # noqa: E402
+from gvr_rules import Rules  # noqa: E402
 
 RATE_WINDOW = 3600
 RATE_MAX = {'works': 30, 'report': 10, 'showcase': 20, 'evidence': 30, 'submit': 20, 'link': 20}   # per client per hour
@@ -2193,22 +2195,54 @@ def catalog_status(status, why):
     return pill + (f'<small class="why">{html.escape(WHY[why])}</small>' if status == 'parked' and why in WHY else '')
 
 
+def players_games(store, fixes=None, owner=False):
+    """The games players sent something on: key -> {name, type, reports (each with its state)}, and who says each works."""
+    works, tracked = store.works(), {}
+    for report in report_states(store.reports(hidden=owner), fixes.changed() if fixes else {}, fixes.releases() if fixes else {},
+                                store.presses()):
+        tracked.setdefault(report['key'], {'name': report['name'], 'type': report['type'], 'reports': []})['reports'].append(report)
+    names = store.names()
+    for key in works:
+        name, kind = names.get(key, ('', ''))
+        tracked.setdefault(key, {'name': name, 'type': kind, 'reports': []})
+    return works, tracked
+
+
+def standing(reports):
+    """A game's state from its reports, and the release that goes with it: fixing; waiting (for a report from that release
+    or newer); fixed (in it, '' when only its fix data changed); blocked; '' for none open (fixed in it, once confirmed)."""
+    states = {r['state'] for r in reports} - {'confirmed'}   # confirmed ones count only as Community tested
+    fixed_in = max((r['fixed_in'] for r in reports if r['fixed_in']), key=version, default='')
+    if 'open' in states:
+        return 'fixing', ''
+    if 'waiting' in states:   # its logs didn't show why: a newer release logs more
+        return 'waiting', max((r['waiting'] for r in reports if r['state'] == 'waiting'), key=version)
+    if states - {'blocked'}:   # every report fixed, or sent from an older app after a fix
+        return 'fixed', fixed_in
+    return ('blocked', '') if states else ('', fixed_in)   # blocked: only reports Ghost VR can't fix (each says why)
+
+
+def standings(store, fixes=None, art=None):
+    """Every game on the page as gvr_rules.py says it on Discord."""
+    works, tracked = players_games(store, fixes)
+    listed = art.entries() if art else {}
+    games = []
+    for key in {**listed, **tracked}:
+        name, kind, status, popular, why = listed.get(key) or ('', '', '', 0, '')
+        sent = tracked.get(key) or {'name': '', 'type': '', 'reports': []}
+        kind = kind if kind in TYPE_COLOURS else sent['type'] if sent['type'] in TYPE_COLOURS else 'other'
+        state, release = standing(sent['reports'])
+        games.append({'name': sent['name'] or name or key, 'kind': kind_name(kind, why), 'works': bool(works.get(key)) or status == 'works',
+                      'state': state, 'release': release, 'status': status or 'untested', 'why': WHY.get(why, ''), 'popular': popular or 0})
+    return games
+
+
 def page(store, fixes=None, owner=False, art=None):
     """Every game the app lists, a card each with its art: Community tested when players say it works (or the
     app's list does), the problems reported (their logs for the owner), and for the rest the app's own status.
     The counts on top filter the cards, and so do the kinds under them. The games players sent something on
     are in the page; the rest come from games.json, and the cards are made as the list scrolls."""
-    works = store.works()
-    tracked = {}
-    reports = report_states(store.reports(hidden=owner), fixes.changed() if fixes else {}, fixes.releases() if fixes else {},
-                            store.presses())
-    for report in reports:
-        game = tracked.setdefault(report['key'], {'name': report['name'], 'type': report['type'], 'reports': []})
-        game['reports'].append(report)
-    names = store.names()
-    for key in works:
-        name, kind = names.get(key, ('', ''))
-        tracked.setdefault(key, {'name': name, 'type': kind, 'reports': []})
+    works, tracked = players_games(store, fixes, owner)
     listed_games = art.entries() if art else {}
     items = []   # (rank, -popularity, A to Z name, key, the card or None for a games list one)
     wall, kinds, fixing, try_again, waiting, blocked, tested = [], {}, 0, 0, 0, 0, 0
@@ -2219,32 +2253,26 @@ def page(store, fixes=None, owner=False, art=None):
         why = entry[4] if entry else ''
         count = works.get(key, 0)
         works_here = bool(count) or bool(entry and entry[2] == 'works')
-        states = {r['state'] for r in game['reports']} - {'confirmed'}   # confirmed ones count only as Community tested
-        fixed_in = max((r['fixed_in'] for r in game['reports'] if r['fixed_in']), key=version, default='')
+        state, release = standing(game['reports'])
         status = STATUS_PILLS['works'] if works_here else ''
-        said, state = '', ''
-        if 'open' in states:
+        said = ''
+        if state == 'fixing':
             status += '<span class="pill bad">Needs fixing</span>'
-            state = 'fixing'
             fixing += 1
-        elif 'waiting' in states:   # its logs didn't show why: a newer release logs more
-            versions = sorted({r['waiting'] for r in game['reports'] if r['state'] == 'waiting'}, key=version)
+        elif state == 'waiting':
             status += '<span class="pill wait">Waiting for info</span>'
-            said = f'<small class="again">Send a report from {html.escape(versions[-1])} or newer</small>'
-            state = 'waiting'
+            said = f'<small class="again">Send a report from {html.escape(release)} or newer</small>'
             waiting += 1
-        elif states - {'blocked'}:   # every report fixed, or sent from an older app after a fix
-            status += (f'<span class="pill fix">Fixed in {html.escape(fixed_in)}</span>' if fixed_in
+        elif state == 'fixed':
+            status += (f'<span class="pill fix">Fixed in {html.escape(release)}</span>' if release
                        else '<span class="pill fix">Fix added</span>')
             said = '<small class="again">Try it again</small>'
-            state = 'fixed'
             try_again += 1
-        elif states:   # only reports Ghost VR can't fix (each says why)
+        elif state == 'blocked':
             status += '<span class="pill no">Can’t be fixed</span>'
-            state = 'blocked'
             blocked += 1
-        elif fixed_in:   # every report confirmed by a Works on the fixed release: it works, and says since when
-            said = f'<small class="again">Fixed in {html.escape(fixed_in)}</small>'
+        elif release:   # every report confirmed by a Works on the fixed release: it works, and says since when
+            said = f'<small class="again">Fixed in {html.escape(release)}</small>'
         if not status:   # every report confirmed and the presses taken back: the app's status
             status = catalog_status(entry[2] if entry else 'untested', why)
         if count:
@@ -2665,7 +2693,9 @@ def main():
     # What makers send in (gvr_desk.py). Without its channels in the settings it checks and waits, and posts nothing.
     mods.desk = Desk(a.data, mods, fixes, art, discord if conf and conf.get('channels') else None, conf, a.github_api, a.github_raw, a.github_git,
                      a.ffmpeg, a.disk_floor << 20, store)
+    mods.desk.rules = Rules(a.data, lambda: standings(store, fixes, art), mods.desk.discord, conf)
     threading.Thread(target=mods.desk.run, args=(a.desk_every,), daemon=True).start()
+    threading.Thread(target=mods.desk.rules.run, daemon=True).start()
     if conf:
         announcer = Announcer(showcase, discord, a.showcase_every)
         threading.Thread(target=announcer.run, daemon=True).start()

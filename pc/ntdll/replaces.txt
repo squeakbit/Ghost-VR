@@ -1,6 +1,7 @@
 # The ntdll.prx (Wine's Unix half) that pc/ntdll/out/ntdll.prx is laid over, by the size it has in the runtime (tiles.js
-# unixFixFor). Built on the Mac by pc/ntdll/build.sh from the kit's own Wine with pc/wine-kit/patches/1905 to 1907; without
+# unixFixFor). Built on the Mac by pc/ntdll/build.sh from the kit's own Wine with pc/wine-kit/patches/1905 to 1908 and 1910; without
 # them the same build gives the kit's file, every byte (12-28). An older build of ours goes here too, with its size.
 807186 kit048's own
 809410 our 1905 to 1907 build, shipped in 1.5.2 (replaced by the one with 1908: Beyond: Two Souls 770)
 809442 our 1905 to 1908 build, shipped in 1.5.3
+808354 our 1905 to 1908 and 1910 build, shipped in 1.5.4 (the same file again)
