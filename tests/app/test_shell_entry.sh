@@ -270,7 +270,7 @@ kit012=$root/runtime/kit012
 mkdir -p "$kit012/pcvr/prefix/drive_c/windows" "$kit012/pcvr/prefix-update"
 echo reg > "$kit012/pcvr/prefix/system.reg"
 echo ini > "$kit012/pcvr/ps5xr.ini"
-ven=$root/runtime/venture-0341
+ven=$root/runtime/venture-unknown-0301
 quest="$root/quest/Open Brush"
 mkdir -p "$ven" "$quest" "$root/games/FAKE79008"
 printf 'exe' > "$ven/venture-runtime.exe"
@@ -306,7 +306,7 @@ INI
 "$work/harness" FAKE79008 "$work/none" > "$work/quest.log"
 qp=$p/profiles/fake79008.profile
 expect 'quest: set up'                 grep -q 'setup done' "$work/quest.log"
-expect 'quest: Venture is the program' "grep -qF 'venture-0341\\venture-runtime.exe' $qp"
+expect 'quest: Venture is the program' "grep -qF 'venture-unknown-0301\\venture-runtime.exe' $qp"
 expect 'quest: game folder quoted'     "grep -qF 'arguments = --runtime-worker --game \"Z:' $qp && grep -qF 'Open Brush\"' $qp"
 expect 'quest: prospero-win takes it'  "$work/check $qp"
 # the page's Hand angle and Hand turn (data/handangle.js) reach PS5XR in a Quest game as in a PC one (w28, w29)

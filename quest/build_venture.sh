@@ -5,7 +5,7 @@
 # (app data/tiles.js ensureRuntime; engine/release.py venture zips it). quest/upstream.json says which Venture
 # (version, name, build, url, sha256); tools/upstream/venture_check.py --write moves it to a newer one.
 #
-#   Venture's Windows build (github.com/Villagers654/Venture, GPL-3.0), pinned by hash, with:
+#   Unknown Sources' Windows build (github.com/DeliciousMeatPop/Unknown-Sources, a Venture fork, GPL-3.0), pinned by hash, with:
 #   - venture-runtime.exe: its guest arena at 384 GiB and the jitmap import (venture_patch.py)
 #   - ghostvr_jitmap.dll: JIT memory from one pool, same-process WriteProcessMemory, a capped log, the
 #     APK conversion in the game's JVM, the portable block cache off (jitmap/jitmap.c, jitmap/convert.c;
@@ -111,7 +111,7 @@ cp "$fill/framework.jar" "$out/venture-framework.jar"
 [[ -d $work/layoutlib/layoutlib ]] && cp -R "$work/layoutlib/layoutlib" "$out/layoutlib"
 cat > "$out/GHOSTVR-BUILD.txt" <<EOF
 $build
-Venture $version (github.com/Villagers654/Venture, GPL-3.0) for Ghost VR on the PS5, changed as follows.
+Venture $version (Unknown Sources, github.com/DeliciousMeatPop/Unknown-Sources, a Venture fork, GPL-3.0) for Ghost VR on the PS5, changed as follows.
 Source of the changes: quest/ in Ghost VR's repository (github.com/theghostonline1/Ghost-VR):
 venture_patch.py (venture-runtime.exe: $exe_changes),
 jitmap/ (ghostvr_jitmap.dll, which also turns off the portable block cache: VENTURE_JIT_PTC=0, sets a Quest 3 eye size:
@@ -121,7 +121,7 @@ working-set query Wine lacks, gives Java code Android/obb where Venture can't li
 (ghostvr-quest.jar, from Venture's own ApkCache.java) and android/ (venture-framework.jar: the Android classes Venture
 has none of, made from Android's API files, AOSP prebuilts/sdk, Apache-2.0; and in it and venture-framework-2d.jar, a
 game's restart of its own process keeps the whole intent of a declared activity: android/ColdRestart.java).
-${layoutlib_note}Venture's source for this version: https://github.com/Villagers654/Venture/tree/$tag
+${layoutlib_note}Venture's source for this version: https://github.com/DeliciousMeatPop/Unknown-Sources/tree/$tag
 Venture-windows64.zip sha256 $got
 EOF
 du -sh "$out"

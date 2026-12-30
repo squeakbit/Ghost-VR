@@ -30,8 +30,9 @@ and marked as working from the console.
   The mod's page gets VIVR's newest release, sets it up in Payload Manager and keeps it up to date. VIVR
   needs firmware 13.60 and the game's PPSA38500 copy. Mods that change a PS5 game's own files go over
   your copy of it and come off again.
-- **Quest games:** the whole Meta Quest store is in the library, played through Venture, the Quest
-  emulator, from your own APK and OBB files or your Meta account.
+- **Quest games:** the whole Meta Quest store is in the library, played through Unknown Sources, the
+  Quest emulator (a fork of Venture with a dev identity for sideloaded and dev apps), from your own APK
+  and OBB files or your Meta account.
 - **Streaming to a Quest:** PC VR games play on a Meta Quest over your home network instead of PS VR2,
   with Ghost VR Wireless (WiVRn's headset app, changed for the PS5) from the release.
 - **Streaming from a PC:** PS VR2 becomes a headset for a PC running WiVRn's server, with the Sense

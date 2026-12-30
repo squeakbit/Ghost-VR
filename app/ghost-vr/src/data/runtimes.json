@@ -57,12 +57,12 @@
     "url": "https://github.com/theghostonline1/Ghost-VR/releases/download/v1.0.5/runtime-kit028-2.zip"
    }
   ],
-  "venture-0341": [
+  "venture-unknown-0301": [
    {
-    "name": "venture-0341-gv10-1.zip",
-    "bytes": 178669708,
-    "sha256": "a640a0c2cca20473396ac21438cec4a1e5fa2bb93ffe91fd8ea9ee16997117b7",
-    "url": "https://github.com/theghostonline1/Ghost-VR/releases/download/v1.5.3/venture-0341-gv10-1.zip"
+    "name": "venture-unknown-0301-gv11-1.zip",
+    "bytes": 177322774,
+    "sha256": "f6eb89cddbb625f862647d05fa2c96608429737b3f669d359f7012caf21a13fd",
+    "url": "https://github.com/squeakbit/Ghost-VR/releases/download/unknown-sources-1/venture-unknown-0301-gv11-1.zip"
    }
   ]
  },

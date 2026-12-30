@@ -28,7 +28,8 @@
 Every Venture version's exe has its own table in BUILDS, keyed by its sha256: the offsets are that build's, and an
 exe with no table is refused. A newer Venture (tools/upstream/venture_check.py) gets a table of its own with the same
 changes found in its code, minus any the new version no longer needs; the older tables stay, so their builds can be
-made again. SITES and CODE are 0.2.5.1's, CODE_0323 is 0.3.2.3's, CODE_0324 is 0.3.2.4's, CODE_0341 is 0.3.4.1's.
+made again. SITES and CODE are 0.2.5.1's, CODE_0323 is 0.3.2.3's, CODE_0324 is 0.3.2.4's, CODE_0341 is 0.3.4.1's, CODE_0301 is
+Unknown Sources 0.3.0.1's (github.com/DeliciousMeatPop/Unknown-Sources, the Venture fork Ghost VR's Quest games run on).
 """
 import hashlib
 import os
@@ -86,6 +87,16 @@ CODE_0341 = {
     0x0EAE230: CODE[0x0D3ACF0],
 }
 
+# Unknown Sources 0.3.0.1 (github.com/DeliciousMeatPop/Unknown-Sources, a Venture fork whose venture-runtime.exe also
+# carries the fork's dev identity): xrPollEvent (the function that names guest.xrPollEvent) is compiled as 0.3.2.3's,
+# the same bytes and the same 0xb1 jump on to the event queue. sync_fd_chain the same leaf function, byte for byte,
+# at 0xe5f1a0. Arena still Venture's own (address_space.cpp reserve_arena: the largest free range between 192 and
+# 512 GiB, at least 128 GiB, as 0.3.2.3's).
+CODE_0301 = {
+    0x0F9ED53: CODE_0323[0x0FA8773],
+    0x0E5F1A0: CODE[0x0D3ACF0],
+}
+
 
 def main(src, dst):
     data = bytearray(open(src, "rb").read())
@@ -122,6 +133,7 @@ BUILDS = {
     "e54a5cb006fcab62175b422cedd05380970e9e2c550d095d9e93487fab7d438e": {"version": "0.3.2.3", "sites": {}, "code": CODE_0323},
     "7ae07f7f3be51cab87d12086cbab1b8d3924a0810eb7fcce7e8beac355634bdc": {"version": "0.3.2.4", "sites": {}, "code": CODE_0324},
     "116f429d09bf81e317813f29e7ee13db21a9686da338e0d0e127ae0439b65d5f": {"version": "0.3.4.1", "sites": {}, "code": CODE_0341},
+    "5d93f939617e96ba3e7b807069f7ca19ba9b0ad031351827a5a7ff32f7c98887": {"version": "0.3.0.1 (Unknown Sources)", "sites": {}, "code": CODE_0301},
 }
 
 if __name__ == "__main__":

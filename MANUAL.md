@@ -795,7 +795,8 @@ A mod that can't go in says why on its page. Cheat Engine tables, mods for the o
 ## Quest games
 
 Ghost VR can run Meta Quest games. A Quest game is an Android app, so Ghost VR runs it in
-**Venture**, the Quest emulator, and Venture talks to PS VR2 the way a PC game does.
+**Unknown Sources**, the Quest emulator (a fork of Venture with a dev identity for sideloaded and
+dev apps), and it talks to PS VR2 the way a PC game does.
 
 Meta's Quest store games are in the **Catalog**, under **Quest**, over 6,500 of them.
 
@@ -849,7 +850,7 @@ still stop at Meta's ownership check, as it would on a Quest. Sign out from the 
 
 > **Why not a QR code.** Meta finishes a sign-in by sending the browser to an address only a Quest or PC app can open. Ghost VR picks that address up from the PS5's own browser. A phone can't pass it on, and Meta's code-based login doesn't accept Venture, so the sign-in has to happen in the PS5's browser.
 
-> **The first start takes a while.** The first time, the game's Java is turned into a form the PS5 can run, and Venture translates the game's code as it goes, so it starts slowly and speeds up after a minute or two. Big games used to copy all their data first, too. Since 1.4.2 they use the files where they are, once you've opened Ghost VR after adding or updating the game. The first Quest game also downloads Venture (about 70 MB) and, if it isn't there yet, the Wine runtime Quest games use.
+> **The first start takes a while.** The first time, the game's Java is turned into a form the PS5 can run, and Venture translates the game's code as it goes, so it starts slowly and speeds up after a minute or two. Big games used to copy all their data first, too. Since 1.4.2 they use the files where they are, once you've opened Ghost VR after adding or updating the game. The first Quest game also downloads Unknown Sources (about 180 MB) and, if it isn't there yet, the Wine runtime Quest games use.
 
 ### If a game goes back to Home
 
@@ -1740,9 +1741,11 @@ OpenGL games like Google Earth VR.
 
 ### Quest games: Venture
 
-Quest games are Android apps for an ARM chip. **Venture** (by Villagers654) runs them on a PC: it
-translates their ARM code as it goes, runs their Java, and speaks OpenXR, so on the console it runs in
-Wine like a PC game and PS5XR answers. Getting it to run on a PS5 took a layer of its own:
+Quest games are Android apps for an ARM chip. **Unknown Sources** (a fork of **Venture** by
+Villagers654, github.com/DeliciousMeatPop/Unknown-Sources, with a dev identity for apps from outside
+the Meta store) runs them on a PC: it translates their ARM code as it goes, runs their Java, and
+speaks OpenXR, so on the console it runs in Wine like a PC game and PS5XR answers. Getting it to run
+on a PS5 took a layer of its own:
 
 | | |
 |---|---|
@@ -1755,6 +1758,15 @@ Wine like a PC game and PS5XR answers. Getting it to run on a PS5 took a layer o
 | **A Quest 3's eye size** | Venture hands a game the headset's recommended size, which on PS VR2 is 2.6 times a Quest 3's pixels. Ghost VR gives Quest games a Quest 3's 2064x2208 per eye, which they were made for (Open Brush went from 40 to about 54 frames a second) |
 | **Your Meta account in every game** | Store games need Meta's platform signed in. Ghost VR reads Meta's sign-in from the PS5's browser and puts it in each Quest game's Venture data as it starts |
 | **No copy of the data** | The PS5 can't link files, so Venture copied a game's data files before the first start, 27 GB for Arkham Shadow. Ghost VR shows it the files where they are instead, for whichever account is in use. Only small files are still copied |
+
+> **Dev identity.** Unknown Sources can start an app as a local developer user instead of a Meta
+account: no Meta account is read, platform calls get local answers, and the ownership check is not
+performed — for development builds and apps from outside the Meta store. It is off by default and per
+app. The launcher saves it per game (`venture-cli play GAME --dev-identity`), and
+`venture-runtime.exe` takes `--dev-identity` on its command line; `VENTURE_DEV_USER_ID`,
+`VENTURE_DEV_USER_ALIAS` and `VENTURE_DEV_USER_NAME` shape the developer user, and a tile's `[env]`
+lines for those (`PW_VENTURE_DEV_USER_ID` and friends) reach the runtime. Store games keep Meta
+sign-in, ownership checks and purchases exactly as in Venture.
 
 
 ## Resolution

@@ -123,7 +123,7 @@ expect('757: the new tile\'s links are laid at once, after its record', globalTh
 }
 expect('the version recorded', record.version === '1.1.65');
 const entry = makeEntry(GAME, {...record, tile: 'FAKE79010'}, '/data/ghostvr/runtime');
-expect('the tile starts Venture with the game folder', entry.dir === '/data/ghostvr/runtime/venture-0341' &&
+expect('the tile starts Venture with the game folder', entry.dir === '/data/ghostvr/runtime/venture-unknown-0301' &&
   entry.exe === 'venture-runtime.exe' && entry.args.includes(`--game "Z:${folder.replace(/\//g, '\\')}"`));
 expect('entry.ini says quest', entryIni(entry).includes('method = quest'));
 writeFileSync(join(folder, 'plan.json'), '{"source":"meta","package":"org.khronos.openxr.hello_xr.vulkan","files":[{"kind":"apk","name":"base.apk"}]}\n');

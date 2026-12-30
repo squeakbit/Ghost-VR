@@ -1,16 +1,16 @@
 {
- "_": "What Ghost VR's Quest runtime is built from: Venture's Windows build (github.com/Villagers654/Venture, GPL-3.0), run by prospero-win's Wine. tools/upstream/venture_check.py compares this with Venture's newest release and moves it (and the app's data/entry.js VENTURE); quest/build_venture.sh and engine/release.py read it. name = the runtime folder and package name, build = Ghost VR's build of it (its changes in quest/).",
+ "_": "What Ghost VR's Quest runtime is built from: Unknown Sources' Windows build (github.com/DeliciousMeatPop/Unknown-Sources, a fork of Venture with a dev identity for sideloaded and dev apps, GPL-3.0), run by prospero-win's Wine. tools/upstream/venture_check.py compares this with Unknown Sources' newest release and moves it (and the app's data/entry.js VENTURE); quest/build_venture.sh and engine/release.py read it. name = the runtime folder and package name, build = Ghost VR's build of it (its changes in quest/).",
  "venture": {
-  "version": "0.3.4.1",
-  "tag": "v0.3.4.1",
-  "name": "venture-0341",
-  "build": "gv10",
-  "url": "https://github.com/Villagers654/Venture/releases/download/v0.3.4.1/Venture-windows64.zip",
-  "sha256": "044c4c3990d2623730e8300bc979b4c28d275a6e684e7710a93339967b7455a9",
+  "version": "0.3.0.1",
+  "tag": "v0.3.0.1",
+  "name": "venture-unknown-0301",
+  "build": "gv11",
+  "url": "https://github.com/DeliciousMeatPop/Unknown-Sources/releases/download/v0.3.0.1/Venture-windows64.zip",
+  "sha256": "ce22bd34c9e50827dc6755fc8c6810a0ca96d9e7bcb6995c3bf8f24014e0fead",
   "layoutlib": {
-   "url": "https://github.com/Villagers654/Venture/releases/download/v0.3.4.1/Venture-layoutlib-windows64.zip",
-   "sha256": "fc24ca2cb6fa7f8501b91d1be1d8565ec8a537ceef887e70e1ac178afdcc6e74",
-   "size": 120632099
+   "url": "https://github.com/DeliciousMeatPop/Unknown-Sources/releases/download/v0.3.0.1/Venture-layoutlib-windows64.zip",
+   "sha256": "951df1c2cf2bc52fe4e861d4fd27206a31a58b10c824d04b2f8174c2a5935457",
+   "size": 120638702
   }
  }
 }
